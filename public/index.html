@@ -76,6 +76,45 @@
       <p id="perf" class="perf" aria-live="off"></p>
     </div>
   </section>
+
+  <section class="downgrade-panel" aria-labelledby="dg-title">
+    <div class="list-head">
+      <h2 id="dg-title">降配案跟踪（五席 → 三席）</h2>
+      <p id="dg-stats" class="count" aria-live="polite"></p>
+    </div>
+    <p class="muted">
+      生效日基线：D1 已退回，D2 尚待实际退出，D3–D5 正在使用（真实占用 4）。
+      每批通知都对应本降配案，多数只是未退出设备刷新心跳；D2 的退出回执到达后，
+      后到的旧通知不得把它复活成占席。
+    </p>
+    <div class="dg-actions">
+      <button id="dg-heartbeat" type="button">接收纯心跳（120 条）</button>
+      <button id="dg-sync" type="button" class="primary">接收设备通知（122 条，含 D2 退出回执）</button>
+      <button id="dg-reset" type="button">重置为生效日基线</button>
+      <button id="dg-start-f" type="button">尝试设备 F 启动</button>
+      <span id="dg-start-result" class="dg-start-result" role="status" aria-live="polite"></span>
+    </div>
+    <p id="dg-status" class="dg-status" role="status" aria-live="polite"></p>
+    <div class="dg-frame">
+      <div class="dg-cols" aria-hidden="true">
+        <span>设备号</span><span>状态</span><span>版本</span><span>最近确认 / 心跳</span>
+      </div>
+      <div id="dg-rows" role="listbox" aria-label="降配案设备清单"></div>
+    </div>
+    <div class="dg-meta">
+      <p class="muted">
+        键盘核对：点击任一设备行聚焦后，可用 ↑ / ↓ 在 D1–D5 间移动；
+        通知处理期间行节点只原地更新、不重建，焦点不会丢失。
+      </p>
+      <p class="muted">
+        DOM 观测（MutationObserver 实测，移除再加入同样计入）：
+        自上次接收/重置以来，本面板新加入 DOM 的设备行累计 <b id="dg-rows-added">0</b> 行
+        （题面口径：从接收通知到明细与占用稳定，全程应 ≤ 100）。
+      </p>
+      <h3>通知修订记录</h3>
+      <ul id="dg-log" class="revision-log"></ul>
+    </div>
+  </section>
 </main>
 <script type="module" src="/src/app.js"></script>
 </body>

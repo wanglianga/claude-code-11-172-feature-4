@@ -6,7 +6,9 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "test": "node tests/run-browser-tests.cjs"
+    "test": "node tests/run-browser-tests.cjs",
+    "test:downgrade": "node tests/run-downgrade-tests.cjs",
+    "test:all": "node tests/run-browser-tests.cjs && node tests/run-downgrade-tests.cjs"
   },
   "engines": {
     "node": ">=20"

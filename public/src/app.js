@@ -1,5 +1,7 @@
 import { SeatStore, STATE_LABEL, RELEASED } from './state.js';
 import { VirtualList, ROW_HEIGHT } from './virtual-list.js';
+import { DowngradeStore } from './downgrade.js';
+import { DowngradeView } from './downgrade-view.js';
 
 performance.mark('app:bootstrap-start');
 
@@ -244,11 +246,139 @@ function renderPerf() {
 renderPerf();
 setInterval(renderPerf, 1000);
 
+// ---------- 172-4 降配案跟踪 ----------
+const dgStore = new DowngradeStore();
+const dgView = new DowngradeView(dgStore, {
+  rows: $('#dg-rows'),
+  stats: $('#dg-stats'),
+  log: $('#dg-log'),
+  status: $('#dg-status'),
+  startResult: $('#dg-start-result'),
+});
+dgView.mount();
+
+// 批次观测：每次接收前清零行新增计数，结束后回写计数，供人工与 Chromium 复验
+let dgLastSnapshot = null;
+async function runHeartbeatBatch() {
+  const btn = $('#dg-heartbeat');
+  btn.disabled = true;
+  dgView.resetAddCounter();
+  try {
+    const notices = await (await fetch('/data/downgrade/heartbeats.json')).json();
+    const summary = dgStore.applyBatch(notices);
+    dgView.renderBatchSummary(summary, '纯心跳批次');
+    dgLastSnapshot = snapshotDowngrade(summary, 'heartbeat');
+    return dgLastSnapshot;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// 与附件流程一致：先处理 121 条通知（含 D2 seq=121 退出回执），
+// 再处理延迟 350ms 后到的 late.json（D2 seq=119 旧“运行”通知）
+async function runDowngradeSync() {
+  const btn = $('#dg-sync');
+  btn.disabled = true;
+  dgView.resetAddCounter();
+  let firstReleaseInfo = null;
+  let releaseVisibleChange = null;
+  try {
+    const notices = await (await fetch('/data/downgrade/notices.json')).json();
+    const summary1 = dgStore.applyBatch(notices);
+    dgView.renderBatchSummary(summary1, '通知批次（121 条）');
+    if (summary1.firstRelease) {
+      firstReleaseInfo = summary1.firstRelease;
+      // 回执到达后首次可见变化：D2 行的可见状态文本与占用
+      releaseVisibleChange = {
+        deviceRow: document.querySelector('#dg-rows .dg-row[data-device="D2"]')?.textContent.replace(/\s+/g, ' ').trim(),
+        occupied: dgStore.occupied,
+        stats: $('#dg-stats').textContent,
+      };
+    }
+    const late = await (await fetch('/data/downgrade/late.json')).json();
+    const summary2 = dgStore.applyBatch([late]);
+    // 最终状态条用两批累计口径（121 + 1 = 122），避免只显示迟到单条
+    dgView.renderBatchSummary(
+      {
+        total: summary1.total + 1,
+        accepted: summary1.accepted + summary2.accepted,
+        heartbeatOnly: summary1.heartbeatOnly + summary2.heartbeatOnly,
+        stale: summary1.stale + summary2.stale,
+        occupied: summary2.occupied,
+        firstRelease: firstReleaseInfo,
+      },
+      '122 条通知全部落地（含迟到旧通知）',
+    );
+    dgLastSnapshot = snapshotDowngrade({ ...summary1, lateStale: summary2.stale }, 'sync', releaseVisibleChange);
+    return dgLastSnapshot;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function snapshotDowngrade(summary, phase, releaseVisibleChange = null) {
+  const focused = document.activeElement?.dataset.device || null;
+  return {
+    phase,
+    rowsAdded: dgView.rowsAdded,
+    occupied: dgStore.occupied,
+    returned: dgStore.returnedCount,
+    focusedDevice: focused,
+    d2: { ...dgStore.get('D2') },
+    logSize: dgStore.revisionLog.length,
+    staleCount: dgStore.revisionLog.filter((e) => e.reason.startsWith('stale-seq')).length,
+    startAttempts: dgStore.startAttempts.length,
+    releaseVisibleChange,
+    summary,
+  };
+}
+
+$('#dg-heartbeat').addEventListener('click', runHeartbeatBatch);
+$('#dg-sync').addEventListener('click', runDowngradeSync);
+// 行新增计数实时回显
+const dgAddedOut = $('#dg-rows-added');
+new MutationObserver(() => { dgAddedOut.textContent = String(dgView.rowsAdded); })
+  .observe($('#dg-rows'), { childList: true });
+
+$('#dg-reset').addEventListener('click', () => {
+  dgStore.reset();
+  dgView.resetAddCounter();
+  dgAddedOut.textContent = '0';
+  $('#dg-status').textContent = '已重置为生效日基线（D1 已退回，D2–D5 运行，真实占用 4）';
+  $('#dg-start-result').textContent = '';
+});
+$('#dg-start-f').addEventListener('click', () => {
+  const attempt = dgStore.tryStartF('F');
+  dgView.renderStartResult(attempt);
+});
+
 // ---------- 测试与人工核验接口 ----------
 window.__SEAT_APP__ = {
   store,
   list,
   syncNotifications,
+  downgrade: {
+    store: dgStore,
+    view: dgView,
+    runHeartbeatBatch,
+    runDowngradeSync,
+    reset() {
+      dgStore.reset();
+      dgView.resetAddCounter();
+      dgAddedOut.textContent = '0';
+      return this.snapshot();
+    },
+    get lastSnapshot() {
+      return dgLastSnapshot;
+    },
+    tryStartF: () => {
+      const attempt = dgStore.tryStartF('F');
+      dgView.renderStartResult(attempt);
+      return attempt;
+    },
+    snapshot: () => snapshotDowngrade(null, 'probe'),
+    focusDevice: (id) => dgView.rows.get(id)?.focus(),
+  },
   snapshotPerf,
   setFilter(text) {
     els.filter.value = text;

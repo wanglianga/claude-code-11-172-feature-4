@@ -27,6 +27,9 @@ const MIME = {
 const DELAY_MS = {
   '/data/old.json': 330,
   '/data/current.json': 40,
+  // 172-4 降配案：与附件 lab.json 一致，notices 延迟 150ms、迟到的旧通知延迟 350ms
+  '/data/downgrade/notices.json': 150,
+  '/data/downgrade/late.json': 350,
 };
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
